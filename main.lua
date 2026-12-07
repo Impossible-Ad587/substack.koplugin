@@ -362,11 +362,14 @@ function Substack:onDispatcherRegisterActions()
         { category = "none", event = "SubstackClose", title = _("Substack: close article (back to list)"), reader = true })
     Dispatcher:registerAction("substack_latest",
         { category = "none", event = "SubstackLatest", title = _("Substack: latest posts"), general = true })
+    Dispatcher:registerAction("substack_saved",
+        { category = "none", event = "SubstackSaved", title = _("Substack: saved posts"), general = true })
 end
 
 function Substack:onSubstackSync() self:sync() return true end
 function Substack:onSubstackInbox() self:showLibraryList("inbox") return true end
 function Substack:onSubstackLatest() self:showLatest() return true end
+function Substack:onSubstackSaved() self:showSavedOnSubstack() return true end
 function Substack:onSubstackClose()
     local file = self.ui and self.ui.document and self.ui.document.file
     if self:isArticleFile(file) then self:closeToHome() return true end
@@ -3034,7 +3037,7 @@ function Substack:settingsMenu()
         {
             text = _("Gesture shortcuts…"),
             callback = function()
-                showMsg(_("You can put Sync, Inbox, Next unread and Latest posts on a tap or swipe:\n\nSettings (⚙) → Taps and gestures → Gesture manager → pick a gesture → General → Substack: …"))
+                showMsg(_("You can put Sync, Inbox, Next unread, Latest posts and Saved posts on a tap or swipe:\n\nSettings (⚙) → Taps and gestures → Gesture manager → pick a gesture → General → Substack: …"))
             end,
         },
     }

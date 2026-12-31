@@ -155,7 +155,7 @@ function M.parseProfileFeed(data, uid)
     local person, posts, seen = nil, {}, {}
     local function takePerson(u)
         if not person and type(u) == "table" and (nonEmpty(u.name) or nonEmpty(u.handle)) then
-            person = { id = uid, name = nonEmpty(u.name), handle = nonEmpty(u.handle) }
+            person = { id = uid, name = nonEmpty(u.name), handle = nonEmpty(u.handle), photo = nonEmpty(u.photo_url) }
         end
     end
     for _, it in ipairs(items) do
@@ -202,7 +202,7 @@ function M.parsePublicProfile(data)
         local h = M.hostForPublication(p)
         if h and not seen[h] then
             seen[h] = true
-            out.publications[#out.publications + 1] = { host = h, name = nonEmpty(p.name) or M.displayName(h), id = p.id }
+            out.publications[#out.publications + 1] = { host = h, name = nonEmpty(p.name) or M.displayName(h), id = p.id, logo = nonEmpty(p.logo_url) }
         end
     end
     if type(data.primaryPublication) == "table" then add(data.primaryPublication) end
@@ -352,9 +352,53 @@ function M.readingTime(words, wpm)
     return mins .. " min"
 end
 
+local MONTH_NAMES = { "January", "February", "March", "April", "May", "June", "July",
+                      "August", "September", "October", "November", "December" }
+
+--- Text for lists: without emoji (e-reader fonts show an empty box for them)
+-- and without a stray space before a comma. Never returns nothing for something.
+function M.plain(s)
+    if type(s) ~= "string" then return s end
+    local t = s:gsub("\240\159[\128-\191][\128-\191]", ""):gsub("\239\184\143", ""):gsub("\226\128\141", "")
+    t = t:gsub("(%S) +,", "%1,")
+    if t ~= s then t = trim(t) end
+    return t ~= "" and t or s
+end
+
+--- "2026-12-29" -> "29 December 2026" (anything else is returned as it is).
+function M.longDate(iso)
+    local y, m, d = tostring(iso or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    if not y or not MONTH_NAMES[tonumber(m)] then return iso end
+    return tonumber(d) .. " " .. MONTH_NAMES[tonumber(m)] .. " " .. y
+end
+
+--- Short date for lists: "Today", "Yesterday", "29 Dec", "29 Dec 2025".
+function M.shortDate(iso, now)
+    local y, m, d = tostring(iso or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    if not y or not MONTH_NAMES[tonumber(m)] then return nil end
+    now = now or os.time()
+    local day = y .. "-" .. m .. "-" .. d
+    if day == os.date("%Y-%m-%d", now) then return "Today" end
+    if day == os.date("%Y-%m-%d", now - 86400) then return "Yesterday" end
+    local s = tonumber(d) .. " " .. MONTH_NAMES[tonumber(m)]:sub(1, 3)
+    if y ~= os.date("%Y", now) then s = s .. " " .. y end
+    return s
+end
+
 ---------------------------------------------------------------------------
 -- Body cleanup
 ---------------------------------------------------------------------------
+
+--- What an embedded player is, for its link.
+function M.embedLabel(src)
+    src = tostring(src):lower()
+    if src:find("youtu") then return "Watch on YouTube" end
+    if src:find("vimeo") then return "Watch on Vimeo" end
+    if src:find("spotify") then return "Listen on Spotify" end
+    if src:find("music%.apple") or src:find("podcasts%.apple") then return "Listen on Apple" end
+    if src:find("soundcloud") then return "Listen on SoundCloud" end
+    return "Open embedded media online"
+end
 
 --- Removes Substack UI chrome (subscribe buttons, icons, forms…) from body HTML.
 function M.cleanBody(html)
@@ -376,7 +420,7 @@ function M.cleanBody(html)
     s = s:gsub('<a[^>]-class="image%-link[^"]*"[^>]*>', "")
     -- Embedded media (YouTube, Spotify, tweets…) can't play here: link to them.
     s = s:gsub("<iframe[^>]-src=\"([^\"]+)\"[^>]*>.-</iframe>", function(src)
-        return '<p class="embed"><a href="' .. src .. '">[Embedded media]</a></p>'
+        return '<p class="embed"><a href="' .. src .. '">' .. M.embedLabel(src) .. '</a></p>'
     end)
     s = s:gsub("<iframe.-</iframe>", "")
     return s
@@ -444,6 +488,42 @@ function M.cdnUrl(url, width)
             "/image/fetch/w_" .. width .. ",c_limit,f_jpg,q_auto:good,fl_progressive:steep/", 1)
     end
     return url
+end
+
+--- A square, cropped JPEG of any Substack picture, for logos and small covers.
+-- Works from a CDN address or the original upload's address.
+function M.squareUrl(url, px)
+    local original = url:match("substackcdn%.com/image/fetch/[^/]*/(.+)$")
+    if not original then
+        original = url:gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)
+    end
+    return string.format("https://substackcdn.com/image/fetch/w_%d,h_%d,c_fill,f_jpg,q_auto:good,g_auto/%s", px, px, original)
+end
+
+--- A field of a publication ("logo_url" by default, or "name"), found in its
+-- posts' author details.
+function M.logoFromPosts(posts, host, field)
+    field = field or "logo_url"
+    for _, p in ipairs(posts or {}) do
+        for _, b in ipairs(type(p) == "table" and type(p.publishedBylines) == "table" and p.publishedBylines or {}) do
+            for _, u in ipairs(type(b) == "table" and type(b.publicationUsers) == "table" and b.publicationUsers or {}) do
+                local pub = type(u) == "table" and u.publication
+                -- Writers can have several publications: only this one's logo will do.
+                if type(pub) == "table" and nonEmpty(pub[field])
+                        and ((pub.id ~= nil and pub.id == p.publication_id) or M.hostForPublication(pub) == host) then
+                    return pub[field]
+                end
+            end
+        end
+    end
+    return nil
+end
+
+--- The logo address in a publication's RSS feed (<channel><image><url>), or nil.
+function M.feedLogo(xml)
+    if type(xml) ~= "string" then return nil end
+    local head = xml:match("<channel>(.-)<item>") or xml
+    return xmlText((head:match("<image>(.-)</image>") or ""):match("<url>(.-)</url>"))
 end
 
 local function imgSrc(tag)

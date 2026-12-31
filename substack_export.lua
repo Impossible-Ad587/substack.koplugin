@@ -330,6 +330,8 @@ local function hoursText(minutes)
     return (h < 10 and string.format("%.1f", h):gsub("%.0$", "") or tostring(math.floor(h + 0.5))) .. " h"
 end
 
+M.hoursText = hoursText
+
 --- Ranked list: number, name, count, with hairlines between rows.
 -- first = the rank of the first item (the #1 is shown separately).
 local function ranked(list, first)

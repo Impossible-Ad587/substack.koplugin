@@ -140,4 +140,47 @@ function M.read(path)
     return out
 end
 
+--- Reads just the first stored entry whose name matches `pattern`, skipping
+-- over the rest of the file (quick even for articles full of pictures).
+-- Returns data, name; or nil.
+function M.readEntry(path, pattern)
+    local fh = io.open(path, "rb")
+    if not fh then return nil end
+    local pos = 0
+    while true do
+        fh:seek("set", pos)
+        local h = fh:read(30)
+        if not h or #h < 30 or rd32(h, 1) ~= 0x04034b50 then break end
+        if bit.band(rd16(h, 7), 8) ~= 0 then break end
+        local csize, nlen, xlen = rd32(h, 19), rd16(h, 27), rd16(h, 29)
+        local name = fh:read(nlen) or ""
+        if rd16(h, 9) == 0 and name:find(pattern) then
+            fh:seek("set", pos + 30 + nlen + xlen)
+            local data = fh:read(csize)
+            fh:close()
+            if data and #data == csize then return data, name end
+            return nil
+        end
+        pos = pos + 30 + nlen + xlen + csize
+    end
+    fh:close()
+    return nil
+end
+
+--- Rewrites one of our own archives with some entries replaced:
+-- new = { [entry name] = data }. The original stays untouched if anything
+-- goes wrong. Returns true, or nil and an error.
+function M.replace(path, new)
+    local entries = M.read(path)
+    if not entries or #entries == 0 then return nil, "unreadable" end
+    local tmp = path .. ".part"
+    local zip, err = M.newWriter(tmp)
+    if not zip then return nil, err end
+    for _, e in ipairs(entries) do zip:add(e.name, new[e.name] or e.data) end
+    zip:close()
+    local ok, rerr = os.rename(tmp, path)
+    if not ok then os.remove(tmp) return nil, rerr end
+    return true
+end
+
 return M

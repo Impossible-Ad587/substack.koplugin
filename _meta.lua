@@ -1,6 +1,7 @@
 local _ = require("gettext")
 return {
     name = "substack",
+    version = "3.0", -- keep the same as the release tag (v3.0): plugin stores compare the two
     fullname = _("Substack"),
-    description = _([[Sync Substack publications to your e-reader as EPUBs, read through an Inbox, and keep what matters.]]),
+    description = _([[Your Substack reading, as an app for e-ink: an Inbox of new posts, beautifully set articles, and a library of what you keep.]]),
 }

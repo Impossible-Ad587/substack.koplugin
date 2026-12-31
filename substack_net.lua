@@ -24,7 +24,7 @@ do
 end
 
 local USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    .. "Chrome/124.0 Safari/537.36 KOReader-Substack/2.5"
+    .. "Chrome/124.0 Safari/537.36 KOReader-Substack/3.0"
 
 local Net = {}
 Net.__index = Net
@@ -595,7 +595,7 @@ function Net:subscriptions()
         if h and not seen[h] then
             seen[h] = true
             found[#found + 1] = { host = h, name = str(p.name) or SH.displayName(h), id = p.id,
-                                  author = str(p.author_name), handle = str(p.author_handle) }
+                                  author = str(p.author_name), handle = str(p.author_handle), logo = str(p.logo_url) }
         end
     end
     local data = self:subscriptionsData()
@@ -689,7 +689,7 @@ function Net:person(user_id)
     local feed, err = self:profileFeed(user_id)
     if not feed then return nil, err end
     local p = feed.person or {}
-    local out = { id = tonumber(user_id), name = p.name, handle = p.handle, publications = {}, posts = feed.posts }
+    local out = { id = tonumber(user_id), name = p.name, handle = p.handle, photo = p.photo, publications = {}, posts = feed.posts }
     if out.handle then
         local prof = self:publicProfile(out.handle)
         if prof then
@@ -704,8 +704,17 @@ end
 --- Real publication name from its RSS feed (for publications added by
 -- address, which otherwise only show their subdomain).
 function Net:publicationName(host)
-    local body = self:get(string.format("https://%s/feed", host), nil, false)
-    return body and SH.feedTitle(body) or nil
+    local body, err = self:get(string.format("https://%s/feed", host), nil, false)
+    if not body then return nil, err or "no reply" end
+    return SH.feedTitle(body)
+end
+
+--- Logo address from the publication's RSS feed: address, or nil (it has
+-- none), or nil and an error (couldn't ask).
+function Net:feedLogo(host)
+    local body, err = self:get(string.format("https://%s/feed", host), nil, false, 1)
+    if not body then return nil, err or "no reply" end
+    return SH.feedLogo(body)
 end
 
 --- GET a list endpoint whose "limit" Substack validates against an
